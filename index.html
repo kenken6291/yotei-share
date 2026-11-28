@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3b5bdb">
+  <meta name="description" content="家族や友人など、指定した会員だけにタスクや予定を限定公開できるタスクスケジューラ">
+  <title>タスクスケジューラ</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗓️</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===================== ヘッダー ===================== -->
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-icon">🗓️</span>
+    <span id="app-name">タスクスケジューラ</span>
+    <span class="version-badge" id="app-version">v1.0.0</span>
+  </div>
+  <div class="header-actions">
+    <span class="key-indicator" id="key-indicator" title="最後に使用したGemini APIキー" hidden></span>
+    <button class="icon-btn" id="btn-guide" title="使い方">❓<span class="sr-label">使い方</span></button>
+    <button class="icon-btn" id="btn-settings" title="設定">⚙️<span class="sr-label">設定</span></button>
+    <div class="user-menu" id="user-menu" hidden>
+      <span class="user-name" id="user-name"></span>
+      <button class="btn btn-ghost btn-sm" id="btn-logout">ログアウト</button>
+    </div>
+  </div>
+</header>
+
+<main class="app-main">
+
+  <!-- ===================== 認証画面 ===================== -->
+  <section id="view-auth" class="view" hidden>
+    <div class="auth-card card">
+      <div class="notice info" id="share-notice" hidden>🔗 共有されたタスクを見るには、ログインしてください。</div>
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab active" data-tab="login">ログイン</button>
+        <button class="auth-tab" data-tab="register">新規会員登録</button>
+        <button class="auth-tab" data-tab="forgot">パスワード再発行</button>
+      </div>
+
+      <!-- ログイン -->
+      <div class="auth-panel" id="auth-login">
+        <form id="login-form" autocomplete="on">
+          <label class="field">
+            <span>メールアドレス</span>
+            <input type="email" id="login-email" required autocomplete="email" placeholder="example@mail.com">
+          </label>
+          <label class="field">
+            <span>パスワード</span>
+            <div class="pw-wrap">
+              <input type="password" id="login-password" required autocomplete="current-password" placeholder="パスワード">
+              <button type="button" class="eye-btn" aria-label="パスワードを表示">👁️</button>
+            </div>
+          </label>
+          <button type="submit" class="btn btn-primary btn-block">ログイン</button>
+          <p class="center small"><a href="#" class="link" data-goto="forgot">パスワードを忘れた方</a></p>
+          <p class="center small muted">はじめての方は「新規会員登録」から登録してください。</p>
+        </form>
+      </div>
+
+      <!-- 新規会員登録 -->
+      <div class="auth-panel" id="auth-register" hidden>
+        <form id="register-form">
+          <label class="field">
+            <span>メールアドレス <em class="req">必須</em></span>
+            <input type="email" id="reg-email" required autocomplete="email" placeholder="example@mail.com">
+          </label>
+          <label class="field">
+            <span>ニックネーム（公開相手の選択時に表示されます） <em class="req">必須</em></span>
+            <input type="text" id="reg-nickname" required maxlength="20" placeholder="例：けん、母、たろう">
+          </label>
+
+          <div class="field">
+            <span>利用規約・注意事項（全文）</span>
+            <div class="terms-box" tabindex="0">
+              <h4>タスクスケジューラ 利用規約</h4>
+              <p>本規約は、本サービス「タスクスケジューラ」（以下「本サービス」）の利用条件を定めるものです。会員登録をもって、本規約のすべてに同意したものとみなします。</p>
+
+              <h5>第1条（注意書き）</h5>
+              <ol>
+                <li>本サービスは、家族・友人など限られた範囲での予定やタスクの共有を目的とした、個人が運営する非営利のサービスです。</li>
+                <li>本サービスは予告なく内容の変更、一時停止、終了をすることがあります。</li>
+                <li>重要な予定や期限は、本サービスだけに頼らず、ご自身でも別の方法で管理してください。リマインダーは端末・ブラウザの状態によって表示されない場合があります。</li>
+                <li>パスワードは他人に教えず、ご自身で厳重に管理してください。</li>
+                <li>住所・電話番号・金融情報など、第三者に知られると困る情報は登録しないでください。</li>
+                <li>AI機能（Gemini）の回答や提案は正確とは限りません。内容は必ずご自身で確認してください。</li>
+              </ol>
+
+              <h5>第2条（免責事項）</h5>
+              <ol>
+                <li>運営者は、本サービスの完全性・正確性・有用性・安全性、および継続的な提供を保証しません。</li>
+                <li>システム障害、通信障害、外部サービス（Google、LINE、Gemini API 等）の仕様変更・停止、データの消失・漏えい等により利用者または第三者に生じたいかなる損害についても、運営者は一切の責任を負いません。</li>
+                <li>利用者が登録した情報、添付したファイル、共有したリンクの内容および結果について、運営者は責任を負いません。</li>
+                <li>利用者自身が取得・設定したAPIキーの利用料金、利用制限、管理については、利用者自身の責任とします。</li>
+              </ol>
+
+              <h5>第3条（自己責任の原則）</h5>
+              <ol>
+                <li>利用者は、自己の判断と責任において本サービスを利用するものとします。</li>
+                <li>タスクの公開範囲（誰に公開するか）の設定、共有リンクの送信先の選択は、利用者自身の責任で行ってください。</li>
+                <li>利用者は、必要なデータを自ら保存・バックアップするものとします。</li>
+              </ol>
+
+              <h5>第4条（当事者間での問題解決）</h5>
+              <ol>
+                <li>本サービスを通じて利用者間、または利用者と第三者との間でトラブル（予定の行き違い、公開内容をめぐる問題等）が発生した場合、当事者間の話し合いにより解決するものとします。</li>
+                <li>運営者は、利用者間・第三者とのトラブルについて、仲裁・調停・補償その他一切の関与を行う義務を負いません。</li>
+              </ol>
+
+              <h5>第5条（禁止事項）</h5>
+              <ul>
+                <li>法令または公序良俗に反する行為、他人の権利を侵害する行為</li>
+                <li>他人へのなりすまし、他人のメールアドレスでの登録</li>
+                <li>不正アクセス、サービスに過度な負荷をかける行為</li>
+                <li>誹謗中傷、嫌がらせ、わいせつ・暴力的な内容の登録や共有</li>
+              </ul>
+
+              <h5>第6条（データの取り扱い）</h5>
+              <p>登録情報とタスクは運営者の Google スプレッドシートに、添付ファイルは Google ドライブに保存されます。パスワードは暗号学的ハッシュ化して保存し、運営者も元のパスワードを知ることはできません。運営者は、法令に基づく場合を除き、登録情報を第三者に提供しません。添付ファイルは「リンクを知っている人が閲覧可」の設定で保存されるため、リンクの取り扱いにご注意ください。</p>
+
+              <h5>第7条（会員資格の停止・規約の変更）</h5>
+              <p>運営者は、利用者が本規約に違反した場合、事前の通知なく会員資格を停止できます。また、運営者は必要に応じて本規約を変更でき、変更後に本サービスを利用した場合は変更に同意したものとみなします。</p>
+              <p class="muted small">制定：2026年11月</p>
+            </div>
+          </div>
+
+          <div class="agree-list">
+            <label class="agree-item"><input type="checkbox" class="agree" data-key="notice"> 「注意書き」を読み、理解しました</label>
+            <label class="agree-item"><input type="checkbox" class="agree" data-key="disclaimer"> 「免責事項」に同意します</label>
+            <label class="agree-item"><input type="checkbox" class="agree" data-key="selfResponsibility"> 「自己責任の原則」に同意します</label>
+            <label class="agree-item"><input type="checkbox" class="agree" data-key="disputes"> トラブルは「当事者間で解決」することに同意します</label>
+            <label class="agree-item agree-all"><input type="checkbox" id="agree-all"> すべてにまとめて同意する</label>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="reg-submit" disabled>同意して登録する</button>
+          <p class="small muted center">すべてにチェックすると登録ボタンが押せるようになります。</p>
+        </form>
+        <div id="reg-result" class="result-box" hidden></div>
+      </div>
+
+      <!-- パスワード再発行 -->
+      <div class="auth-panel" id="auth-forgot" hidden>
+        <form id="forgot-form">
+          <p class="small">登録したメールアドレスを入力してください。新しい仮パスワードをメールで送ります。次回ログイン時に、新しいパスワードの設定が必要です。</p>
+          <label class="field">
+            <span>メールアドレス</span>
+            <input type="email" id="forgot-email" required autocomplete="email">
+          </label>
+          <button type="submit" class="btn btn-primary btn-block">仮パスワードを再発行する</button>
+        </form>
+        <div id="forgot-result" class="result-box" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 初回パスワード変更 ===================== -->
+  <section id="view-changepw" class="view" hidden>
+    <div class="auth-card card">
+      <h2>🔐 新しいパスワードの設定</h2>
+      <div class="notice warn" id="cp-reason">仮パスワードでログインしました。続けるには、新しいパスワードを設定してください。</div>
+      <form id="changepw-form">
+        <label class="field">
+          <span>現在のパスワード（仮パスワード）</span>
+          <div class="pw-wrap">
+            <input type="password" id="cp-current" required autocomplete="current-password">
+            <button type="button" class="eye-btn" aria-label="パスワードを表示">👁️</button>
+          </div>
+        </label>
+        <label class="field">
+          <span>新しいパスワード（8文字以上・英字と数字を含む）</span>
+          <div class="pw-wrap">
+            <input type="password" id="cp-new" required minlength="8" autocomplete="new-password">
+            <button type="button" class="eye-btn" aria-label="パスワードを表示">👁️</button>
+          </div>
+          <div class="strength"><div class="strength-bar" id="cp-strength"></div></div>
+        </label>
+        <label class="field">
+          <span>新しいパスワード（確認）</span>
+          <div class="pw-wrap">
+            <input type="password" id="cp-confirm" required minlength="8" autocomplete="new-password">
+            <button type="button" class="eye-btn" aria-label="パスワードを表示">👁️</button>
+          </div>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">パスワードを変更して始める</button>
+        <button type="button" class="btn btn-ghost btn-block" id="cp-logout">ログアウト</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===================== メイン画面 ===================== -->
+  <section id="view-main" class="view" hidden>
+    <nav class="main-tabs">
+      <button class="main-tab active" data-view="tasks">📋<span>タスク</span></button>
+      <button class="main-tab" data-view="calendar">📅<span>カレンダー</span></button>
+      <button class="main-tab" data-view="sharing">👥<span>公開管理</span></button>
+      <button class="main-tab" data-view="ai">🤖<span>AI</span></button>
+    </nav>
+
+    <!-- タスク一覧 -->
+    <div class="panel" id="panel-tasks">
+      <div id="reminder-bar" class="reminder-bar" hidden></div>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btn-new-task">＋ 新しいタスク</button>
+        <button class="btn btn-soft" id="btn-read-today">🔊 今日の予定を読み上げ</button>
+        <button class="btn btn-soft" id="btn-reload" title="再読み込み">🔄</button>
+      </div>
+      <div class="filters">
+        <select id="filter-select" aria-label="期間">
+          <option value="upcoming">これからの予定</option>
+          <option value="today">今日</option>
+          <option value="week">7日以内</option>
+          <option value="nodate">日時未設定</option>
+          <option value="done">完了済み</option>
+          <option value="all">すべて</option>
+        </select>
+        <select id="scope-select" aria-label="表示範囲">
+          <option value="both">自分＋共有されたもの</option>
+          <option value="mine">自分のタスク</option>
+          <option value="shared">共有されたタスク</option>
+        </select>
+        <input type="search" id="search-input" placeholder="🔍 キーワード検索">
+      </div>
+      <p class="small muted" id="task-count"></p>
+      <div id="task-list" class="task-list"></div>
+    </div>
+
+    <!-- カレンダー -->
+    <div class="panel" id="panel-calendar" hidden>
+      <div class="cal-toolbar">
+        <button class="btn btn-soft btn-sm" id="cal-prev">◀ 前月</button>
+        <h3 id="cal-title"></h3>
+        <button class="btn btn-soft btn-sm" id="cal-next">翌月 ▶</button>
+        <button class="btn btn-ghost btn-sm" id="cal-today">今月</button>
+      </div>
+      <p class="small muted">日付の空いている所をタップすると、その日のタスクを作成できます。<span class="legend mine">自分</span><span class="legend from">共有された</span></p>
+      <div id="cal-grid" class="cal-grid"></div>
+    </div>
+
+    <!-- 公開管理 -->
+    <div class="panel" id="panel-sharing" hidden>
+      <div class="card soft">
+        <h3>👥 公開管理一覧</h3>
+        <p class="small">新しいタスクは<strong>最初は「🔒 自分のみ」</strong>です。スイッチをONにして、見せたい人にチェックを入れると、その人だけが見られるようになります。変更は自動で保存されます。</p>
+        <div id="sharing-summary" class="sharing-summary"></div>
+      </div>
+      <div class="filters">
+        <select id="sharing-filter" aria-label="絞り込み">
+          <option value="all">すべての自分のタスク</option>
+          <option value="shared">公開中のみ</option>
+          <option value="private">非公開のみ</option>
+          <option value="upcoming">これからの予定のみ</option>
+        </select>
+        <select id="sharing-member-filter" aria-label="メンバー">
+          <option value="">メンバーで絞り込み（なし）</option>
+        </select>
+      </div>
+      <div id="sharing-list" class="sharing-list"></div>
+    </div>
+
+    <!-- AIアシスタント -->
+    <div class="panel" id="panel-ai" hidden>
+      <div class="card">
+        <h3>🤖 AIアシスタント（Gemini）</h3>
+        <div class="ai-controls">
+          <label class="field inline">
+            <span>モード / モデル</span>
+            <select id="ai-mode"></select>
+          </label>
+          <label class="field inline">
+            <span>思考レベル</span>
+            <select id="ai-thinking"></select>
+          </label>
+        </div>
+        <label class="field">
+          <span>依頼内容・メモ（🎤で音声入力できます）</span>
+          <div class="input-mic">
+            <textarea id="ai-input" rows="5" placeholder="例：明日10時に歯医者、そのあと14時に母と駅前で待ち合わせ。金曜までに町内会の資料を作る"></textarea>
+            <button type="button" class="mic-btn" data-mic="ai-input" title="音声入力">🎤</button>
+          </div>
+        </label>
+        <div class="ai-buttons">
+          <button class="btn btn-primary" id="ai-organize">🗂 タスクに自動整理</button>
+          <button class="btn btn-soft" id="ai-suggest">📅 スケジュール提案</button>
+          <button class="btn btn-soft" id="ai-summary">📝 今日・今週の要約</button>
+          <button class="btn btn-soft" id="ai-ask">💬 自由に質問</button>
+        </div>
+      </div>
+
+      <div class="card" id="ai-result-card" hidden>
+        <div class="ai-result-head">
+          <h4>AIの回答</h4>
+          <div>
+            <button class="btn btn-soft btn-sm" id="ai-speak">🔊 読み上げ</button>
+            <button class="btn btn-ghost btn-sm" id="ai-copy">📋 コピー</button>
+          </div>
+        </div>
+        <div id="ai-output" class="ai-output"></div>
+        <div id="ai-candidates"></div>
+        <p class="small muted" id="ai-meta"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <span>タスクスケジューラ <span id="footer-version">v1.0.0</span></span>
+  <span class="muted">GitHub Pages × Google Apps Script × Gemini</span>
+  <a href="#" class="link" id="footer-settings">🔧 管理者設定</a>
+</footer>
+
+<!-- ===================== モーダル：タスク編集 ===================== -->
+<div class="modal" id="modal-task" hidden>
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3 id="tm-heading">新しいタスク</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <form id="task-form" class="modal-body">
+      <label class="field">
+        <span>タイトル <em class="req">必須</em></span>
+        <div class="input-mic">
+          <input type="text" id="tm-title" maxlength="200" required placeholder="例：病院の予約">
+          <button type="button" class="mic-btn" data-mic="tm-title" title="音声入力">🎤</button>
+        </div>
+      </label>
+      <label class="field">
+        <span>内容・メモ</span>
+        <div class="input-mic">
+          <textarea id="tm-desc" rows="3" placeholder="持ち物、連絡事項など"></textarea>
+          <button type="button" class="mic-btn" data-mic="tm-desc" title="音声入力">🎤</button>
+        </div>
+      </label>
+      <div class="grid-2">
+        <label class="field"><span>開始日時</span><input type="datetime-local" id="tm-start"></label>
+        <label class="field"><span>終了日時</span><input type="datetime-local" id="tm-end"></label>
+      </div>
+      <div class="grid-2">
+        <label class="agree-item"><input type="checkbox" id="tm-allday"> 終日</label>
+        <label class="field">
+          <span>リマインダー</span>
+          <select id="tm-reminder">
+            <option value="">なし</option>
+            <option value="0">開始時刻に</option>
+            <option value="5">5分前</option>
+            <option value="10">10分前</option>
+            <option value="15">15分前</option>
+            <option value="30">30分前</option>
+            <option value="60">1時間前</option>
+            <option value="120">2時間前</option>
+            <option value="1440">1日前</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span>場所（住所・ランドマーク。複数地点は改行か「→」で区切る）</span>
+        <div class="input-mic">
+          <input type="text" id="tm-location" maxlength="500" placeholder="例：東京駅 → 東京スカイツリー">
+          <button type="button" class="mic-btn" data-mic="tm-location" title="音声入力">🎤</button>
+        </div>
+      </label>
+
+      <div class="share-box">
+        <div class="share-box-head">
+          <div>
+            <strong>公開範囲</strong>
+            <div class="small" id="tm-vis-label">🔒 自分のみ（非公開）</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="tm-vis"><span class="slider"></span></label>
+        </div>
+        <p class="small muted">公開をONにして、見せたい人にチェックを入れてください（複数可）。</p>
+        <div id="tm-members"></div>
+      </div>
+
+      <div class="attach-box">
+        <strong>📎 添付ファイル（Google Drive）</strong>
+        <div id="tm-attach-list" class="attach-list"></div>
+        <input type="file" id="tm-file" multiple>
+        <p class="small muted" id="tm-attach-note">新しいタスクの場合、保存と同時にアップロードされます（1ファイル10MBまで）。</p>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-danger" id="tm-delete" hidden>🗑 削除</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-close>キャンセル</button>
+        <button type="submit" class="btn btn-primary">💾 保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===================== モーダル：タスク詳細 ===================== -->
+<div class="modal" id="modal-detail" hidden>
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3>タスクの詳細</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="dt-body"></div>
+      <div class="detail-actions" id="dt-actions"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== モーダル：共有 ===================== -->
+<div class="modal" id="modal-share" hidden>
+  <div class="modal-dialog modal-sm">
+    <div class="modal-head">
+      <h3>📤 共有</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="sh-warning" class="notice warn" hidden></div>
+      <pre id="sh-preview" class="share-preview"></pre>
+      <div class="share-buttons">
+        <a class="btn btn-line btn-block" id="sh-line" href="#" target="_blank" rel="noopener">💬 LINEで送る</a>
+        <button class="btn btn-soft btn-block" id="sh-native">📲 他のアプリで共有</button>
+        <button class="btn btn-soft btn-block" id="sh-copy-url">🔗 リンクだけコピー</button>
+        <button class="btn btn-ghost btn-block" id="sh-copy-all">📋 本文ごとコピー</button>
+      </div>
+      <p class="small muted">リンクを開いた人は、ログインと「公開相手」に含まれているかの確認を受けます。公開相手以外は内容を見られません。</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== モーダル：Google Earth Studio ===================== -->
+<div class="modal" id="modal-earth" hidden>
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3>🌍 Google Earth Studio 書き出し</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="small">タスク：<strong id="es-task-title"></strong></p>
+      <label class="field">
+        <span>地点（1行に1か所。複数あれば順に飛ぶルートになります）</span>
+        <textarea id="es-places" rows="3"></textarea>
+      </label>
+      <div class="grid-3">
+        <label class="field"><span>カメラワーク</span>
+          <select id="es-style">
+            <option value="auto">自動（1か所=周回 / 複数=ルート）</option>
+            <option value="orbit">周回（オービット）</option>
+            <option value="flyover">ルート飛行（フライオーバー）</option>
+          </select>
+        </label>
+        <label class="field"><span>長さ（秒）</span><input type="number" id="es-duration" min="3" max="300" step="1"></label>
+        <label class="field"><span>高度（m）</span><input type="number" id="es-altitude" min="50" max="100000" step="50"></label>
+        <label class="field"><span>半径・距離（m）</span><input type="number" id="es-radius" min="50" max="100000" step="50"></label>
+        <label class="field"><span>周回数</span><input type="number" id="es-orbits" min="0.25" max="5" step="0.25"></label>
+      </div>
+      <div class="ai-buttons">
+        <button class="btn btn-soft" id="es-geocode">📍 座標を取得</button>
+        <button class="btn btn-soft" id="es-ai">🤖 AIでカメラワーク提案</button>
+      </div>
+      <p class="small" id="es-ai-note"></p>
+      <div id="es-points" class="es-points"></div>
+      <div class="ai-buttons">
+        <button class="btn btn-primary" id="es-download-esp">⬇️ Earth Studio用 .esp</button>
+        <button class="btn btn-ghost" id="es-download-json">⬇️ カメラパスJSON</button>
+      </div>
+      <p class="small muted">.esp は Earth Studio の「Import Project」で読み込みます（実験的機能：Earth Studio側の仕様変更で読み込めない場合は、カメラパスJSONの緯度・経度・高度を参考に手動でキーフレームを設定してください）。</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== モーダル：設定 ===================== -->
+<div class="modal" id="modal-settings" hidden>
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3>⚙️ 設定</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="notice info small">👨‍👩‍👧 <strong>家族・友人の方は、ここを変更する必要はありません。</strong>管理者が config.js とGASに設定済みです。ここで保存した値はこの端末だけに保存され、config.js より優先されます。</div>
+      <h4>サーバー（GAS）</h4>
+      <label class="field">
+        <span>GAS ウェブアプリURL</span>
+        <input type="url" id="st-gas" placeholder="https://script.google.com/macros/s/xxxx/exec">
+      </label>
+
+      <h4>Gemini APIキー</h4>
+      <div class="notice info small">🔐 APIキーは管理者が <strong>GAS のスクリプトプロパティ <code>GEMINI_API_KEYS</code></strong> に設定します（端末ごとの入力は不要です）。上限超過（429）・認証エラー・通信エラーのときは、第1→第2→第3の順にサーバー側で自動的に切り替えます。</div>
+
+      <h4>AIモデル</h4>
+      <div class="grid-2">
+        <label class="field"><span>既定のモード</span><select id="st-mode"></select></label>
+        <label class="field"><span>思考レベル</span><select id="st-thinking"></select></label>
+      </div>
+      <details>
+        <summary class="small">実モデルIDのマッピング（上級者向け）</summary>
+        <label class="field"><span>4 Hydrogen（日々の暮らしをサポート）</span><input type="text" id="st-model-hydrogen"></label>
+        <label class="field"><span>4 Neon（詳細な分析）</span><input type="text" id="st-model-neon"></label>
+        <label class="field"><span>4 Carbon（コードと複雑な作業）</span><input type="text" id="st-model-carbon"></label>
+        <label class="field"><span>TTSモデル</span><input type="text" id="st-tts-model"></label>
+      </details>
+
+      <h4>読み上げ（Gemini TTS）</h4>
+      <label class="field"><span>声</span><select id="st-tts-voice"></select></label>
+
+      <div class="ai-buttons">
+        <button class="btn btn-soft" id="st-test-gas">🔌 GAS接続テスト</button>
+        <button class="btn btn-soft" id="st-test-keys">🔑 APIキー接続テスト</button>
+        <button class="btn btn-soft" id="st-test-tts">🔊 声を試聴</button>
+      </div>
+      <div id="st-test-result" class="result-box" hidden></div>
+
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="st-reset">初期値に戻す</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" id="st-save">💾 保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== モーダル：使い方ガイド ===================== -->
+<div class="modal" id="modal-guide" hidden>
+  <div class="modal-dialog modal-lg">
+    <div class="modal-head">
+      <h3>❓ 使い方ガイド</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="guide-tabs">
+        <button class="guide-tab active" data-g="start">はじめに</button>
+        <button class="guide-tab" data-g="register">会員登録</button>
+        <button class="guide-tab" data-g="task">タスク作成</button>
+        <button class="guide-tab" data-g="voice">音声入力</button>
+        <button class="guide-tab" data-g="share">公開範囲</button>
+        <button class="guide-tab" data-g="line">LINE共有</button>
+        <button class="guide-tab" data-g="ai">AI・読み上げ</button>
+        <button class="guide-tab" data-g="earth">Earth Studio</button>
+        <button class="guide-tab" data-g="key">APIキー設定</button>
+      </div>
+
+      <div class="guide-panel" data-g="start">
+        <h4>🗓️ タスクスケジューラとは</h4>
+        <p>予定やタスクを管理し、<strong>家族や友人など、選んだ会員だけ</strong>に見せられるアプリです。</p>
+        <ul>
+          <li>作ったタスクは<strong>最初は自分だけ</strong>が見られます（非公開）。</li>
+          <li>見せたい人を選ぶと、その人のタスク一覧に表示されます。</li>
+          <li>LINEで予定を送ったり、AIに予定を整理してもらったり、読み上げてもらうこともできます。</li>
+        </ul>
+        <p><strong>家族・友人の方は、アプリの設定は不要です。</strong>会員登録してログインするだけで、AI・読み上げを含むすべての機能が使えます。</p>
+        <p class="small muted">画面下（スマホ）または上（PC）のタブ「📋タスク／📅カレンダー／👥公開管理／🤖AI」で切り替えます。</p>
+      </div>
+
+      <div class="guide-panel" data-g="register" hidden>
+        <h4>👤 会員登録の手順</h4>
+        <ol>
+          <li>「新規会員登録」タブを開きます。</li>
+          <li>メールアドレスとニックネームを入力します（ニックネームは公開相手を選ぶときに表示されます）。</li>
+          <li>規約を読み、<strong>4つのチェックすべて</strong>に✓を入れると「同意して登録する」が押せます。</li>
+          <li>登録すると<strong>仮パスワード</strong>が表示されます（メールでも届きます）。</li>
+          <li>仮パスワードでログインすると、<strong>新しいパスワードの設定画面</strong>が出ます。8文字以上・英字と数字を含むパスワードを決めてください。</li>
+        </ol>
+        <p><strong>パスワードを忘れたら：</strong>「パスワードを忘れた方」からメールアドレスを入力 → 新しい仮パスワードがメールで届きます → ログイン後に新しいパスワードを設定します。</p>
+        <p>パスワード欄の <strong>👁️</strong> を押すと、入力した文字を確認できます。</p>
+      </div>
+
+      <div class="guide-panel" data-g="task" hidden>
+        <h4>📋 タスクの作成・管理</h4>
+        <ol>
+          <li>「＋ 新しいタスク」を押します。</li>
+          <li>タイトル、日時、場所、リマインダーなどを入力して「保存」します。</li>
+          <li>一覧の左の □ にチェックすると「完了」になります。</li>
+          <li>✏️で編集、🗑で削除できます。</li>
+          <li>📎 写真や資料を添付すると Google ドライブに保存されます。</li>
+        </ol>
+        <p>リマインダーを設定すると、時刻になったときにアプリ内でお知らせします（アプリを開いている間のみ。通知を許可するとパソコンやスマホの通知も出ます）。</p>
+      </div>
+
+      <div class="guide-panel" data-g="voice" hidden>
+        <h4>🎤 音声入力の使い方</h4>
+        <ol>
+          <li>入力欄の横の <strong>🎤</strong> を押します（初回はマイクの許可を求められます）。</li>
+          <li>話した言葉がそのまま入力されます。<strong>途中で考えて黙っても、自動では止まりません。</strong></li>
+          <li>話し終わったら <strong>⏹</strong> を押して止めます。</li>
+        </ol>
+        <p class="small muted">Chrome / Edge / Safari で利用できます。周りが静かな場所の方が正確です。</p>
+      </div>
+
+      <div class="guide-panel" data-g="share" hidden>
+        <h4>👥 公開範囲の設定</h4>
+        <ol>
+          <li>タスク編集画面の「公開範囲」のスイッチをONにします。</li>
+          <li>見せたい人にチェックを入れます（何人でも選べます）。</li>
+          <li>保存すると、選んだ人のタスク一覧に「👤 ○○さんから共有」として表示されます。</li>
+        </ol>
+        <p><strong>まとめて管理：</strong>「👥公開管理」タブでは、全タスクの公開状況を一覧で確認し、スイッチやチェックでその場で変更できます（自動保存）。</p>
+        <p>一覧のタスクにある小さなスイッチでも、すぐに公開／非公開を切り替えられます。</p>
+        <p class="small muted">共有された人は内容を見るだけで、編集・削除はできません。</p>
+      </div>
+
+      <div class="guide-panel" data-g="line" hidden>
+        <h4>💬 LINEで共有する</h4>
+        <ol>
+          <li>タスクの <strong>📤</strong>（共有）ボタンを押します。</li>
+          <li>「💬 LINEで送る」を押すと LINE が開き、予定の概要とリンクを送れます。</li>
+          <li>LINE以外は「📲 他のアプリで共有」や「🔗 リンクだけコピー」を使います。</li>
+        </ol>
+        <p><strong>注意：</strong>リンクを開いた人は、<strong>会員ログイン</strong>と<strong>公開相手に入っているか</strong>の確認があります。送る前に、相手を公開相手に追加しておきましょう。</p>
+      </div>
+
+      <div class="guide-panel" data-g="ai" hidden>
+        <h4>🤖 AIと読み上げ</h4>
+        <ul>
+          <li><strong>🗂 タスクに自動整理：</strong>思いつくままのメモ（音声でもOK）から、日時付きのタスク候補を作ります。選んで登録できます。</li>
+          <li><strong>📅 スケジュール提案：</strong>今の予定を見て、進め方や空き時間の使い方を提案します。</li>
+          <li><strong>📝 要約：</strong>今日・今週の予定を短くまとめ、読み上げます。</li>
+          <li><strong>🔊 読み上げ：</strong>タスクやAIの回答を Gemini の自然な声で読み上げます。止めるときは右下の「⏹ 停止」。</li>
+        </ul>
+        <p><strong>モード：</strong>「自動」は内容に合わせてモデルを選びます。「日々の暮らしをサポート（4 Hydrogen）」は速くて軽い、「詳細な分析（4 Neon）」はじっくり、「コードと複雑な作業（4 Carbon）」は最も高度です。思考レベルを上げると丁寧になりますが時間がかかります。</p>
+      </div>
+
+      <div class="guide-panel" data-g="earth" hidden>
+        <h4>🌍 Google Earth Studio 連携</h4>
+        <ol>
+          <li>場所を入れたタスクの詳細で「🌍 Earth Studio」を押します。</li>
+          <li>「📍 座標を取得」で住所を緯度・経度に変換します。</li>
+          <li>必要なら「🤖 AIでカメラワーク提案」で、高度や長さをAIに決めてもらいます。</li>
+          <li>「⬇️ .esp」をダウンロードし、<a href="https://earth.google.com/studio/" target="_blank" rel="noopener">Google Earth Studio</a> の「Import Project」で読み込みます。</li>
+        </ol>
+        <p class="small muted">1か所なら周回、複数地点（「→」や改行で区切る）なら順番に飛ぶ映像になります。</p>
+      </div>
+
+      <div class="guide-panel" data-g="key" hidden>
+        <h4>🔑 APIキーの設定（管理者向け）</h4>
+        <p>AI機能と読み上げで使う Gemini APIキーは、<strong>管理者がサーバー（GAS）に1回設定するだけ</strong>です。家族や友人の端末では設定は不要です。</p>
+        <ol>
+          <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> で「APIキーを作成」します（予備も含め最大3本）。</li>
+          <li>Apps Script の <strong>⚙️ プロジェクトの設定 → スクリプト プロパティ</strong>を開きます。</li>
+          <li>プロパティ <code>GEMINI_API_KEYS</code> に、<strong>第1,第2,第3</strong> の順でカンマ区切りで貼り付けて保存します。<br><span class="small muted">例：AIzaAAAA…,AIzaBBBB…,AIzaCCCC…（1本だけでもOK）</span></li>
+          <li>アプリの ⚙️ 設定 →「🔑 APIキー接続テスト」で✅になれば完了です。</li>
+        </ol>
+        <p>アプリの ⚙️ 設定はヘッダーには表示されません。管理者は画面下のフッターにある「🔧 管理者設定」から開けます。</p>
+        <p>上限に達したキーは自動で次のキーに切り替わります。ヘッダーの 🔑 表示は、最後に使われたキー（第1／第2／第3優先）です。</p>
+        <p class="small muted">キーはサーバー内にだけ保存され、画面や公開リポジトリには表示されません。AI機能を使わない場合は、キーがなくてもタスク管理・共有は使えます。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 共通UI ===================== -->
+<button id="speak-stop" class="speak-stop" hidden>⏹ 読み上げ停止</button>
+<div id="voice-status" class="voice-status" hidden>🎙️ 聞き取り中…（⏹で終了）</div>
+<div id="toast-wrap" class="toast-wrap" aria-live="polite"></div>
+<div id="loading" class="loading" hidden><div class="spinner"></div><p id="loading-text">通信中…</p></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
