@@ -32,7 +32,7 @@ window.APP_CONFIG = {
    * 例: '123456789-xxxx.apps.googleusercontent.com'
    * 空のままでも .ics ファイル連携と「Googleカレンダーに追加」リンクは使えます。
    */
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '438422532677-blair39gcvnksagtpp2pnsv323fqgjbp.apps.googleusercontent.com',
 
   /*
    * 表示名 → 実モデルIDのマッピング
