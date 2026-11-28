@@ -312,10 +312,12 @@ input[type=file] { font-size: .9rem; margin-top: 6px; max-width: 100%; }
 .mini-grid .sat { color: #1c7ed6; }
 .mini-grid .md.has { font-weight: 800; text-decoration: underline; background: color-mix(in srgb, var(--mc) 18%, transparent); }
 .mini-grid .md.today { outline: 2px solid var(--mc); }
-.year-scroll { overflow: auto; max-height: 75vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); -webkit-overflow-scrolling: touch; }
+.year-scroll { overflow: auto; max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overscroll-behavior: contain; scroll-margin-top: 72px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); -webkit-overflow-scrolling: touch; }
 .year-table { border-collapse: collapse; font-size: .78rem; min-width: 100%; }
 .year-table th { position: sticky; top: 0; z-index: 2; background: var(--mc); color: #fff; padding: 4px 6px; font-size: .85rem; border: 1px solid rgba(255,255,255,.4); }
 .year-table td { border: 1px solid var(--border); vertical-align: top; }
+.year-table tbody tr:last-child td { border-bottom-width: 2px; }
+.year-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .year-table .yd { width: 34px; min-width: 34px; text-align: center; padding: 2px 0; line-height: 1.2; white-space: nowrap; }
 .year-table .yd b { display: block; font-size: .8rem; }
 .year-table .yd span { font-size: .65rem; color: var(--muted); }
@@ -429,6 +431,8 @@ details summary { cursor: pointer; color: var(--primary); margin-bottom: 8px; }
   .year-minis { grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .mini-grid { font-size: .58rem; }
   .year-table .yt { min-width: 110px; }
+  /* スマホ：ヘッダー(約64px)＋下部タブ(約80px)を除いた高さに収め、31日まで内側スクロールで届くように */
+  .year-scroll { max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px - env(safe-area-inset-bottom)); }
   #view-main { padding-bottom: 70px; }
   .speak-stop { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .voice-status { bottom: calc(80px + env(safe-area-inset-bottom)); }

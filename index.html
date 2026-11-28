@@ -16,7 +16,7 @@
   <div class="brand">
     <span class="brand-icon">🗓️</span>
     <span id="app-name">タスクスケジューラ</span>
-    <span class="version-badge" id="app-version">v1.4.0</span>
+    <span class="version-badge" id="app-version">v1.5.0</span>
   </div>
   <div class="header-actions">
     <span class="key-indicator" id="key-indicator" title="最後に使用したGemini APIキー" hidden></span>
@@ -206,6 +206,7 @@
       <div class="toolbar">
         <button class="btn btn-primary" id="btn-new-task">＋ 新しいタスク</button>
         <button class="btn btn-soft" id="btn-read-today">🔊 今日の予定を読み上げ</button>
+        <button class="btn btn-soft" data-open-gcal>📆 Googleカレンダー</button>
         <button class="btn btn-soft" id="btn-reload" title="再読み込み">🔄</button>
       </div>
       <div class="filters">
@@ -257,11 +258,18 @@
       <div class="toolbar">
         <button class="btn btn-primary" id="btn-excel-export">📊 Excel出力</button>
         <button class="btn btn-soft" id="btn-excel-import">📥 Excel取り込み</button>
+        <button class="btn btn-soft" data-open-gcal>📆 Googleカレンダー</button>
         <input type="file" id="excel-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
       </div>
       <p class="small muted">日付の空欄をタップするとその日のタスクを作成、予定をタップすると詳細を表示します。月の見出しをタップするとその月のカレンダーへ。<span class="legend mine">自分</span><span class="legend from">共有された</span><span class="legend hol">日曜・祝日</span></p>
       <div id="year-minis" class="year-minis"></div>
-      <div class="year-scroll"><table id="year-table" class="year-table"></table></div>
+      <div class="year-jump">
+        <button class="btn btn-soft btn-sm" data-yjump="1">⬆ 1日</button>
+        <button class="btn btn-soft btn-sm" data-yjump="today">📍 今日</button>
+        <button class="btn btn-soft btn-sm" data-yjump="15">15日</button>
+        <button class="btn btn-soft btn-sm" data-yjump="31">⬇ 月末</button>
+      </div>
+      <div class="year-scroll" id="year-scroll"><table id="year-table" class="year-table"></table></div>
     </div>
 
     <!-- 公開管理 -->
@@ -331,7 +339,7 @@
 </main>
 
 <footer class="app-footer">
-  <span>タスクスケジューラ <span id="footer-version">v1.4.0</span></span>
+  <span>タスクスケジューラ <span id="footer-version">v1.5.0</span></span>
   <span class="muted">GitHub Pages × Google Apps Script × Gemini</span>
   <a href="#" class="link" id="footer-settings">🔧 管理者設定</a>
 </footer>
@@ -510,6 +518,62 @@
   </div>
 </div>
 
+<!-- ===================== モーダル：Googleカレンダー連携 ===================== -->
+<div class="modal" id="modal-gcal" hidden>
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <h3>📆 Googleカレンダー連携</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="card soft">
+        <strong>対象期間</strong>
+        <div class="grid-2">
+          <label class="field"><span>開始日</span><input type="date" id="gc-from"></label>
+          <label class="field"><span>終了日</span><input type="date" id="gc-to"></label>
+        </div>
+        <div class="grid-2">
+          <label class="field"><span>書き出す範囲</span>
+            <select id="gc-scope">
+              <option value="mine">自分のタスクのみ</option>
+              <option value="all">共有されたタスクも含む</option>
+            </select>
+          </label>
+          <label class="agree-item"><input type="checkbox" id="gc-include-done"> 完了済みも書き出す</label>
+        </div>
+      </div>
+
+      <h4>① Googleカレンダーと直接つなぐ</h4>
+      <div id="gc-setup-note" class="notice warn small" hidden>直接連携は管理者の設定（config.js の GOOGLE_CLIENT_ID）が必要です。下の「② .ics ファイル」なら今すぐ使えます。</div>
+      <div id="gc-direct">
+        <p class="small">ご自身のGoogleアカウントでログインし、自分のGoogleカレンダーと予定をやりとりします（このアプリがアクセスするのは予定とカレンダー名だけです）。</p>
+        <button class="btn btn-primary" id="gc-connect">🔐 Googleアカウントでつなぐ</button>
+        <p class="small" id="gc-status"></p>
+        <div id="gc-connected" hidden>
+          <label class="field"><span>カレンダー</span><select id="gc-calendar"></select></label>
+          <div class="ai-buttons">
+            <button class="btn btn-primary" id="gc-import">📥 Googleカレンダーから取り込む</button>
+            <button class="btn btn-soft" id="gc-export">📤 Googleカレンダーに書き出す</button>
+          </div>
+          <p class="small muted">取り込みは確認画面で内容を確かめてから登録します（同じ日の同じ予定は重複しません）。書き出しは、前に書き出したタスクを上書き更新します。</p>
+        </div>
+      </div>
+
+      <h4>② .ics ファイルでやりとり（設定不要）</h4>
+      <div class="ai-buttons">
+        <button class="btn btn-soft" id="ics-export">📤 .ics を書き出す</button>
+        <button class="btn btn-soft" id="ics-import">📥 .ics を取り込む</button>
+        <input type="file" id="ics-file" accept=".ics,text/calendar" hidden>
+      </div>
+      <ul class="small muted">
+        <li><strong>Googleカレンダーへ：</strong>パソコンのGoogleカレンダー → ⚙️設定 →「インポート/エクスポート」→ 書き出した .ics を選んでインポート。</li>
+        <li><strong>Googleカレンダーから：</strong>同じ画面の「エクスポート」でダウンロードした zip を解凍し、中の .ics をここで取り込みます。</li>
+        <li>予定1件だけなら、タスク詳細の「📆 Googleカレンダーに追加」が手軽です。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== モーダル：設定 ===================== -->
 <div class="modal" id="modal-settings" hidden>
   <div class="modal-dialog">
@@ -634,6 +698,12 @@
           <li>アプリで「📥 Excel取り込み」→ ファイルを選ぶ → 新規・更新・スキップの件数を確認して「取り込む」。</li>
         </ol>
         <p class="small muted">同じ日に同じタイトルの予定がある場合は重複として取り込みません。取り込んだ予定は、公開の指定がなければ「🔒自分のみ」です。</p>
+        <h4>📆 Googleカレンダー</h4>
+        <ul>
+          <li>「📆 Googleカレンダー」ボタン →「Googleアカウントでつなぐ」で、自分のGoogleカレンダーから<strong>取り込み</strong>・<strong>書き出し</strong>ができます。</li>
+          <li>つなげない場合は .ics ファイルでやりとりできます（Googleカレンダーの設定画面からインポート／エクスポート）。</li>
+          <li>タスク詳細の「📆 Googleカレンダーに追加」で、1件ずつ自分のカレンダーに登録することもできます。</li>
+        </ul>
       </div>
 
       <div class="guide-panel" data-g="voice" hidden>

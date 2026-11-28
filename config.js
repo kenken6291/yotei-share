@@ -12,7 +12,7 @@
  */
 window.APP_CONFIG = {
   APP_NAME: 'タスクスケジューラ',
-  VERSION: 'v1.4.0',
+  VERSION: 'v1.5.0',
 
   /*
    * GAS ウェブアプリURL（https://script.google.com/macros/s/xxxx/exec）
@@ -26,6 +26,13 @@ window.APP_CONFIG = {
    *   ※ GAS_URL が空のときは、管理者が設定できるよう⚙️を自動で表示します
    */
   SHOW_SETTINGS_BUTTON: false,
+
+  /*
+   * Googleカレンダー直接連携用 OAuth クライアントID（Google Cloud で作成。README 参照）
+   * 例: '123456789-xxxx.apps.googleusercontent.com'
+   * 空のままでも .ics ファイル連携と「Googleカレンダーに追加」リンクは使えます。
+   */
+  GOOGLE_CLIENT_ID: '',
 
   /*
    * 表示名 → 実モデルIDのマッピング
