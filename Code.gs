@@ -138,6 +138,7 @@ const PRIVATE_ACTIONS = {
   listTasks: listTasks_,
   getTask: getTask_,
   saveTask: saveTask_,
+  importTasks: importTasks_,
   deleteTask: deleteTask_,
   toggleDone: toggleDone_,
   updateSharing: updateSharing_,
@@ -346,44 +347,97 @@ function getTask_(p, user) {
   return { task: taskToClient_(t, user, userMap_()) };
 }
 
-function saveTask_(p, user) {
-  const t = p.task || {};
+/** タスク入力の検証・整形（saveTask / importTasks 共通） */
+function normalizeTaskInput_(t, user, userMap) {
   const title = String(t.title || '').trim();
   if (!title) throw appError_('タイトルを入力してください。');
   if (title.length > 200) throw appError_('タイトルは200文字以内にしてください。');
-  const description = String(t.description || '').slice(0, 10000);
-  const startAt = validDate_(t.startAt);
-  const endAt = validDate_(t.endAt);
-  const location = String(t.location || '').slice(0, 500);
   const rem = (t.reminderMinutes === null || t.reminderMinutes === undefined || t.reminderMinutes === '')
     ? '' : String(Math.max(0, Math.min(10080, Number(t.reminderMinutes) || 0)));
+  return {
+    title: title,
+    description: String(t.description || '').slice(0, 10000),
+    startAt: validDate_(t.startAt),
+    endAt: validDate_(t.endAt),
+    allDay: t.allDay ? '1' : '0',
+    location: String(t.location || '').slice(0, 500),
+    reminderMinutes: rem,
+    done: typeof t.done === 'boolean' ? (t.done ? '1' : '0') : undefined,
+    visibility: t.visibility === 'shared' ? 'shared' : 'private', // 既定は非公開
+    sharedWith: sanitizeShared_(t.sharedWith, user, userMap).join(',')
+  };
+}
 
+function assignDefined_(target, src) {
+  Object.keys(src).forEach(function (k) { if (src[k] !== undefined) target[k] = src[k]; });
+  return target;
+}
+
+function saveTask_(p, user) {
+  const t = p.task || {};
   return withLock_(function () {
     const userMap = userMap_();
-    const shared = sanitizeShared_(t.sharedWith, user, userMap);
-    const visibility = t.visibility === 'shared' ? 'shared' : 'private'; // 既定は非公開
+    const f = normalizeTaskInput_(t, user, userMap);
     const now = nowIso_();
-
     if (t.taskId) {
       const ex = findTask_(t.taskId);
       if (!ex) throw appError_('タスクが見つかりません。', 'NOT_FOUND');
       if (ex.ownerId !== user.userId) throw appError_('このタスクを編集する権限がありません。', 'FORBIDDEN');
-      ex.title = title; ex.description = description; ex.startAt = startAt; ex.endAt = endAt;
-      ex.allDay = t.allDay ? '1' : '0'; ex.location = location; ex.reminderMinutes = rem;
-      if (typeof t.done === 'boolean') ex.done = t.done ? '1' : '0';
-      ex.visibility = visibility; ex.sharedWith = shared.join(','); ex.updatedAt = now;
+      assignDefined_(ex, f);
+      ex.updatedAt = now;
       updateObj_('Tasks', ex._row, ex);
       return { task: taskToClient_(ex, user, userMap) };
     }
-
-    const nt = {
-      taskId: 'T' + shortId_(), ownerId: user.userId, title: title, description: description,
-      startAt: startAt, endAt: endAt, allDay: t.allDay ? '1' : '0', location: location,
-      reminderMinutes: rem, done: '0', visibility: visibility, sharedWith: shared.join(','),
-      attachments: '[]', createdAt: now, updatedAt: now
-    };
+    const nt = assignDefined_({
+      taskId: 'T' + shortId_(), ownerId: user.userId, attachments: '[]', createdAt: now, updatedAt: now
+    }, f);
+    nt.done = f.done || '0';
     appendObj_('Tasks', nt);
     return { task: taskToClient_(nt, user, userMap) };
+  });
+}
+
+/** Excel取り込み：一括で新規作成・更新（自分のタスクのみ更新可能） */
+function importTasks_(p, user) {
+  const list = Array.isArray(p.tasks) ? p.tasks : [];
+  if (!list.length) throw appError_('取り込むタスクがありません。');
+  if (list.length > 300) throw appError_('一度に取り込めるのは300件までです。');
+  return withLock_(function () {
+    const userMap = userMap_();
+    const byId = {};
+    readAll_('Tasks').forEach(function (t) { byId[t.taskId] = t; });
+    const now = nowIso_();
+    const newRows = [];
+    const errors = [];
+    let updated = 0;
+    list.forEach(function (t, i) {
+      try {
+        const f = normalizeTaskInput_(t, user, userMap);
+        if (t.taskId) {
+          const ex = byId[String(t.taskId)];
+          if (!ex || ex.ownerId !== user.userId) { errors.push((i + 1) + '件目：編集権限がないためスキップ'); return; }
+          assignDefined_(ex, f);
+          ex.updatedAt = now;
+          updateObj_('Tasks', ex._row, ex);
+          updated++;
+        } else {
+          const nt = assignDefined_({ taskId: 'T' + shortId_(), ownerId: user.userId, attachments: '[]', createdAt: now, updatedAt: now }, f);
+          nt.done = f.done || '0';
+          newRows.push(nt);
+        }
+      } catch (e) {
+        errors.push((i + 1) + '件目「' + String(t.title || '').slice(0, 20) + '」：' + (e.userMessage || e.message));
+      }
+    });
+    if (newRows.length) {
+      const sh = getSheet_('Tasks');
+      const h = HEADERS.Tasks;
+      const r = sh.getLastRow() + 1;
+      sh.getRange(r, 1, newRows.length, h.length).setNumberFormat('@')
+        .setValues(newRows.map(function (o) { return h.map(function (k) { return toCell_(o[k]); }); }));
+    }
+    log_(user.userId, 'importTasks', 'created=' + newRows.length + ' updated=' + updated);
+    return { created: newRows.length, updated: updated, errors: errors };
   });
 }
 

@@ -114,6 +114,8 @@
     members: [],
     view: 'tasks',
     calMonth: new Date(),
+    year: new Date().getFullYear(),
+    importPlan: null,
     pendingTaskId: null,
     editing: null,
     shareTask: null,
@@ -244,8 +246,9 @@
   function showMainTab(view) {
     state.view = view;
     $$('.main-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-    ['tasks', 'calendar', 'sharing', 'ai'].forEach((v) => { $('#panel-' + v).hidden = v !== view; });
+    ['tasks', 'calendar', 'year', 'sharing', 'ai'].forEach((v) => { $('#panel-' + v).hidden = v !== view; });
     if (view === 'calendar') renderCalendar();
+    if (view === 'year') renderYear();
     if (view === 'sharing') renderSharing();
   }
 
@@ -406,6 +409,7 @@
   function renderAll() {
     renderTasks();
     if (state.view === 'calendar') renderCalendar();
+    if (state.view === 'year') renderYear();
     if (state.view === 'sharing') renderSharing();
     renderReminderBar();
   }
@@ -772,14 +776,17 @@
       byDay[k].push(t);
     });
     const todayKey = dateKey(new Date());
+    const holA = jpHolidays(base.getFullYear());
+    const holB = jpHolidays(start.getFullYear());
     let html = WEEK.map((w, i) => `<div class="cal-head ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('');
     for (let i = 0; i < 42; i++) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       const k = dateKey(d);
       const list = (byDay[k] || []).sort(byStart);
-      html += `<div class="cal-cell ${d.getMonth() !== base.getMonth() ? 'other' : ''} ${k === todayKey ? 'today' : ''} ${d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : ''}" data-date="${k}">
-        <div class="cal-date">${d.getDate()}</div>
+      const hn = holA[k] || holB[k] || jpHolidays(d.getFullYear())[k];
+      html += `<div class="cal-cell ${d.getMonth() !== base.getMonth() ? 'other' : ''} ${k === todayKey ? 'today' : ''} ${d.getDay() === 0 || hn ? 'sun' : d.getDay() === 6 ? 'sat' : ''}" data-date="${k}">
+        <div class="cal-date">${d.getDate()}${hn ? `<span class="cal-hol">${esc(hn)}</span>` : ''}</div>
         ${list.slice(0, 3).map((t) => `<div class="cal-item ${t.isOwner ? 'mine' : 'from'} ${t.done ? 'done' : ''}" data-id="${esc(t.taskId)}">${t.allDay ? '' : hm(parseLocal(t.startAt)) + ' '}${esc(t.title)}</div>`).join('')}
         ${list.length > 3 ? `<div class="cal-more">+${list.length - 3}件</div>` : ''}
       </div>`;
@@ -1835,6 +1842,543 @@ ${state.earthPoints.map((p, i) => `${i + 1}. ${p.address}（${p.formattedAddress
   }
 
   /* ============================================================
+   *  年間予定表（Excel風）・日本の祝日・Excel出力／取り込み
+   * ============================================================ */
+  const MONTH_COLORS = ['#4c6ef5', '#12b886', '#f59f00', '#7950f2', '#e64980', '#228be6',
+    '#40c057', '#fd7e14', '#be4bdb', '#15aabf', '#fa5252', '#5c7cfa'];
+  const holidayCache = {};
+
+  /** 日本の祝日（振替休日・国民の休日を含む） */
+  function jpHolidays(year) {
+    if (holidayCache[year]) return holidayCache[year];
+    const h = {};
+    const add = (m, d, n) => { h[`${year}-${pad(m)}-${pad(d)}`] = n; };
+    const nthMonday = (m, n) => {
+      const w = new Date(year, m - 1, 1).getDay();
+      return 1 + ((8 - w) % 7) + (n - 1) * 7;
+    };
+    const base = year - 1980;
+    const shunbun = Math.floor(20.8431 + 0.242194 * base - Math.floor(base / 4));
+    const shubun = Math.floor(23.2488 + 0.242194 * base - Math.floor(base / 4));
+    add(1, 1, '元日'); add(1, nthMonday(1, 2), '成人の日'); add(2, 11, '建国記念の日');
+    if (year >= 2020) add(2, 23, '天皇誕生日');
+    add(3, shunbun, '春分の日'); add(4, 29, '昭和の日'); add(5, 3, '憲法記念日');
+    add(5, 4, 'みどりの日'); add(5, 5, 'こどもの日'); add(7, nthMonday(7, 3), '海の日');
+    add(8, 11, '山の日'); add(9, nthMonday(9, 3), '敬老の日'); add(9, shubun, '秋分の日');
+    add(10, nthMonday(10, 2), 'スポーツの日'); add(11, 3, '文化の日'); add(11, 23, '勤労感謝の日');
+    // 国民の休日（前後が祝日に挟まれた日）
+    for (let d = new Date(year, 0, 2); d.getFullYear() === year; d.setDate(d.getDate() + 1)) {
+      const k = dateKey(d);
+      if (h[k] || d.getDay() === 0) continue;
+      const pv = new Date(d); pv.setDate(d.getDate() - 1);
+      const nx = new Date(d); nx.setDate(d.getDate() + 1);
+      if (h[dateKey(pv)] && h[dateKey(nx)]) h[k] = '国民の休日';
+    }
+    // 振替休日（日曜の祝日 → 次の平日）
+    Object.keys(h).sort().forEach((k) => {
+      const d = parseLocal(k);
+      if (d.getDay() !== 0) return;
+      const x = new Date(d);
+      do { x.setDate(x.getDate() + 1); } while (h[dateKey(x)]);
+      if (x.getFullYear() === year) h[dateKey(x)] = '振替休日';
+    });
+    holidayCache[year] = h;
+    return h;
+  }
+
+  function tasksByDate() {
+    const map = {};
+    state.tasks.forEach((t) => {
+      const d = parseLocal(t.startAt);
+      if (!d) return;
+      const k = dateKey(d);
+      (map[k] = map[k] || []).push(t);
+    });
+    Object.values(map).forEach((l) => l.sort(byStart));
+    return map;
+  }
+
+  function yearMonths() {
+    const r = $('#year-range').value;
+    if (r === 'h1') return [0, 1, 2, 3, 4, 5];
+    if (r === 'h2') return [6, 7, 8, 9, 10, 11];
+    if (r === 'q') {
+      const now = new Date();
+      const s = now.getFullYear() === state.year ? Math.min(now.getMonth(), 9) : 0;
+      return [s, s + 1, s + 2];
+    }
+    return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  }
+
+  function dayCls(dt, hol) {
+    if (hol[dateKey(dt)] || dt.getDay() === 0) return 'hol';
+    return dt.getDay() === 6 ? 'sat' : '';
+  }
+
+  function miniMonthHTML(y, m, hol, map, todayK) {
+    const first = new Date(y, m, 1).getDay();
+    const dim = new Date(y, m + 1, 0).getDate();
+    let cells = WEEK.map((w, i) => `<span class="mh ${i === 0 ? 'hol' : i === 6 ? 'sat' : ''}">${w}</span>`).join('');
+    for (let i = 0; i < first; i++) cells += '<span></span>';
+    for (let d = 1; d <= dim; d++) {
+      const dt = new Date(y, m, d);
+      const k = dateKey(dt);
+      cells += `<span class="md ${dayCls(dt, hol)} ${map[k] ? 'has' : ''} ${k === todayK ? 'today' : ''}" data-date="${k}" title="${esc(hol[k] || '')}">${d}</span>`;
+    }
+    return `<div class="mini" style="--mc:${MONTH_COLORS[m]}"><div class="mini-head" data-month="${m}">${m + 1}月</div><div class="mini-grid">${cells}</div></div>`;
+  }
+
+  function renderYear() {
+    const y = state.year;
+    $('#year-title').textContent = `${y}年`;
+    const hol = jpHolidays(y);
+    const months = yearMonths();
+    const map = tasksByDate();
+    const todayK = dateKey(new Date());
+    $('#year-minis').innerHTML = months.map((m) => miniMonthHTML(y, m, hol, map, todayK)).join('');
+    const head = '<tr>' + months.map((m) => `<th colspan="2" style="--mc:${MONTH_COLORS[m]}">${m + 1}月</th>`).join('') + '</tr>';
+    let body = '';
+    for (let d = 1; d <= 31; d++) {
+      body += '<tr>';
+      months.forEach((m) => {
+        const dim = new Date(y, m + 1, 0).getDate();
+        if (d > dim) { body += '<td class="yd none"></td><td class="yt none"></td>'; return; }
+        const dt = new Date(y, m, d);
+        const k = dateKey(dt);
+        const cls = `${dayCls(dt, hol)} ${k === todayK ? 'today' : ''}`;
+        const hn = hol[k];
+        const list = map[k] || [];
+        body += `<td class="yd ${cls}" title="${esc(hn || '')}"><b>${d}</b><span>${WEEK[dt.getDay()]}</span></td>` +
+          `<td class="yt ${cls}" data-date="${k}">${hn ? `<div class="hol-name">${esc(hn)}</div>` : ''}${list.map((t) =>
+            `<div class="ychip ${t.isOwner ? 'mine' : 'from'} ${t.done ? 'done' : ''}" data-id="${esc(t.taskId)}" title="${esc(t.title)}">${t.allDay ? '' : hm(parseLocal(t.startAt)) + ' '}${esc(t.title)}</div>`).join('')}</td>`;
+      });
+      body += '</tr>';
+    }
+    $('#year-table').innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+  }
+
+  function onYearClick(e) {
+    const chip = e.target.closest('.ychip');
+    if (chip) { const t = findTask(chip.dataset.id); if (t) openDetail(t); return; }
+    const mh = e.target.closest('.mini-head');
+    if (mh) {
+      state.calMonth = new Date(state.year, Number(mh.dataset.month), 1);
+      showMainTab('calendar');
+      return;
+    }
+    const cell = e.target.closest('.yt[data-date], .md[data-date]');
+    if (cell) openTaskModal(null, { startAt: cell.dataset.date + 'T09:00' });
+  }
+
+  /* ---------- Excel ライブラリ（ExcelJS）の遅延読み込み ---------- */
+  let excelPromise = null;
+  function loadExcelJS() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (!excelPromise) {
+      excelPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = CFG.EXCELJS_URL || 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+        s.onload = () => resolve(window.ExcelJS);
+        s.onerror = () => { excelPromise = null; reject(new Error('Excel用ライブラリを読み込めませんでした。通信環境を確認してください。')); };
+        document.head.appendChild(s);
+      });
+    }
+    return excelPromise;
+  }
+
+  const XL = {
+    argb: (hex) => 'FF' + hex.replace('#', '').toUpperCase(),
+    lighten: (hex, f) => {
+      const n = parseInt(hex.replace('#', ''), 16);
+      const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * f));
+      return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+    },
+    fill: (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: XL.argb(hex) } }),
+    RED: 'FFE03131',
+    BLUE: 'FF1C7ED6',
+    border: () => {
+      const t = { style: 'thin', color: { argb: 'FFD0D5E0' } };
+      return { top: t, left: t, bottom: t, right: t };
+    },
+    center: { horizontal: 'center', vertical: 'middle' }
+  };
+
+  const LIST_COLS = [
+    { h: 'タスクID', k: 'taskId', w: 22 }, { h: 'タイトル', k: 'title', w: 30 }, { h: '内容', k: 'description', w: 40 },
+    { h: '開始日時', k: 'start', w: 18 }, { h: '終了日時', k: 'end', w: 18 }, { h: '終日', k: 'allDay', w: 6 },
+    { h: '場所', k: 'location', w: 24 }, { h: 'リマインダー(分前)', k: 'rem', w: 12 }, { h: '完了', k: 'done', w: 6 },
+    { h: '公開範囲', k: 'vis', w: 10 }, { h: '公開相手', k: 'shared', w: 26 }, { h: '作成者', k: 'owner', w: 12 }
+  ];
+
+  function plannerLine(t) {
+    const time = t.allDay ? '' : hm(parseLocal(t.startAt)) + ' ';
+    if (!t.isOwner) return `👤${time}${t.title}（${t.ownerNickname}）`;
+    return `${t.done ? '✓' : ''}${time}${t.title}`;
+  }
+
+  async function exportExcel() {
+    showLoading(true, 'Excelを作成中…');
+    try {
+      const ExcelJS = await loadExcelJS();
+      const y = state.year;
+      const hol = jpHolidays(y);
+      const map = tasksByDate();
+      const wb = new ExcelJS.Workbook();
+      wb.creator = CFG.APP_NAME || 'タスクスケジューラ';
+      wb.created = new Date();
+
+      /* --- シート1：年間予定表 --- */
+      const W = 7; // 1か月 = 7列（ミニカレンダー7曜日 / 日・曜・予定(5列結合)）
+      const ws = wb.addWorksheet('年間予定表', {
+        views: [{ state: 'frozen', ySplit: 11 }],
+        pageSetup: { paperSize: 8, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+      });
+      for (let c = 1; c <= 12 * W; c++) ws.getColumn(c).width = 3.6;
+      ws.mergeCells(1, 1, 1, 12 * W);
+      const tc = ws.getCell(1, 1);
+      tc.value = `${y}年 年間予定表`;
+      tc.font = { bold: true, size: 16 };
+      tc.alignment = { vertical: 'middle' };
+      ws.getRow(1).height = 26;
+      const rowLines = {};
+
+      for (let m = 0; m < 12; m++) {
+        const b = m * W + 1;
+        const col = MONTH_COLORS[m];
+        ws.mergeCells(2, b, 2, b + W - 1);
+        const mh = ws.getCell(2, b);
+        mh.value = `${m + 1}月`;
+        mh.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+        mh.fill = XL.fill(col);
+        mh.alignment = XL.center;
+        WEEK.forEach((w, i) => {
+          const c = ws.getCell(3, b + i);
+          c.value = w;
+          c.font = { size: 8, bold: true, color: { argb: i === 0 ? XL.RED : i === 6 ? XL.BLUE : 'FF444444' } };
+          c.fill = XL.fill(XL.lighten(col, 0.85));
+          c.alignment = XL.center;
+        });
+        const first = new Date(y, m, 1).getDay();
+        const dim = new Date(y, m + 1, 0).getDate();
+        for (let d = 1; d <= dim; d++) {
+          const idx = first + d - 1;
+          const dt = new Date(y, m, d);
+          const k = dateKey(dt);
+          const c = ws.getCell(4 + Math.floor(idx / 7), b + (idx % 7));
+          const cls = dayCls(dt, hol);
+          c.value = d;
+          c.alignment = XL.center;
+          c.font = { size: 8, bold: !!map[k], color: { argb: cls === 'hol' ? XL.RED : cls === 'sat' ? XL.BLUE : 'FF333333' } };
+          if (map[k]) c.fill = XL.fill(XL.lighten(col, 0.7));
+        }
+        // 日別リストのヘッダー
+        ws.mergeCells(11, b + 2, 11, b + W - 1);
+        [['日', b], ['曜', b + 1], ['予定', b + 2]].forEach(([v, ci]) => {
+          const c = ws.getCell(11, ci);
+          c.value = v;
+          c.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+          c.fill = XL.fill(col);
+          c.alignment = XL.center;
+          c.border = XL.border();
+        });
+        for (let d = 1; d <= 31; d++) {
+          const r = 11 + d;
+          ws.mergeCells(r, b + 2, r, b + W - 1);
+          const cD = ws.getCell(r, b);
+          const cW = ws.getCell(r, b + 1);
+          const cT = ws.getCell(r, b + 2);
+          [cD, cW, cT].forEach((c) => { c.border = XL.border(); });
+          if (d > dim) { [cD, cW, cT].forEach((c) => { c.fill = XL.fill('#e9ecef'); }); continue; }
+          const dt = new Date(y, m, d);
+          const k = dateKey(dt);
+          const cls = dayCls(dt, hol);
+          const fc = cls === 'hol' ? XL.RED : cls === 'sat' ? XL.BLUE : 'FF333333';
+          cD.value = d;
+          cW.value = WEEK[dt.getDay()];
+          cD.font = { size: 9, bold: true, color: { argb: fc } };
+          cW.font = { size: 9, color: { argb: fc } };
+          cD.alignment = XL.center;
+          cW.alignment = XL.center;
+          if (hol[k]) cD.note = hol[k]; // 祝日名はメモ（取り込み時に予定と混ざらないように）
+          const lines = (map[k] || []).map(plannerLine);
+          cT.value = lines.join('\n');
+          cT.font = { size: 8 };
+          cT.alignment = { wrapText: true, vertical: 'top' };
+          if (cls === 'hol') [cD, cW, cT].forEach((c) => { c.fill = XL.fill('#fff0f3'); });
+          else if (cls === 'sat') [cD, cW, cT].forEach((c) => { c.fill = XL.fill('#eef4ff'); });
+          rowLines[r] = Math.max(rowLines[r] || 1, lines.length || 1);
+        }
+      }
+      for (let r = 4; r <= 9; r++) ws.getRow(r).height = 13;
+      ws.getRow(10).height = 6;
+      for (let r = 12; r <= 42; r++) ws.getRow(r).height = Math.min(90, 14 + 11 * ((rowLines[r] || 1) - 1));
+
+      /* --- シート2：タスク一覧（取り込み用・バックアップ） --- */
+      const ls = wb.addWorksheet('タスク一覧', { views: [{ state: 'frozen', ySplit: 1 }] });
+      ls.columns = LIST_COLS.map((c) => ({ header: c.h, key: c.k, width: c.w }));
+      state.tasks.slice().sort(byStart).forEach((t) => {
+        ls.addRow({
+          taskId: t.taskId, title: t.title, description: t.description || '',
+          start: (t.startAt || '').replace('T', ' '), end: (t.endAt || '').replace('T', ' '),
+          allDay: t.allDay ? '○' : '', location: t.location || '',
+          rem: t.reminderMinutes == null ? '' : t.reminderMinutes, done: t.done ? '○' : '',
+          vis: t.isOwner ? (t.visibility === 'shared' ? '公開' : '非公開') : '（共有された）',
+          shared: (t.sharedWith || []).map((m) => m.nickname).join('、'),
+          owner: t.isOwner ? '自分' : t.ownerNickname
+        });
+      });
+      ls.getRow(1).eachCell((c) => {
+        c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        c.fill = XL.fill('#3b5bdb');
+        c.alignment = XL.center;
+      });
+      ls.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: LIST_COLS.length } };
+      ls.eachRow((row, n) => { if (n > 1) row.alignment = { vertical: 'top', wrapText: true }; });
+
+      /* --- シート3：使い方 --- */
+      const hs = wb.addWorksheet('使い方');
+      hs.getColumn(1).width = 110;
+      [
+        'タスクスケジューラ Excel 取り込みのしかた',
+        '',
+        '■「年間予定表」シートで入力する場合',
+        '・各月の「予定」欄に、1行に1件ずつ入力します（セル内改行は Alt+Enter / Mac は Option+Enter）。',
+        '・「10:00 歯医者」のように先頭に時刻を書くと、その時刻の予定になります。時刻がなければ終日の予定になります。',
+        '・先頭に ✓ を付けると完了済みとして取り込みます。👤 で始まる行（共有された予定）は取り込みません。',
+        '・同じ日に同じタイトルの予定がすでにある場合は、重複として取り込みません。',
+        '',
+        '■「タスク一覧」シートで入力する場合',
+        '・1行が1件です。「タイトル」は必須。日時は「2026-12-01 10:00」の形式（Excelの日付形式も可）。',
+        '・「タスクID」がある行は既存タスクの更新、空欄の行は新規作成になります（自分のタスクのみ更新できます）。',
+        '・「公開範囲」に「公開」、「公開相手」にニックネームを「、」区切りで書くと、その人に公開されます。',
+        '',
+        '■ アプリで「📥 Excel取り込み」を押してこのファイルを選ぶと、取り込む前に内容を確認できます。',
+        '・取り込んだタスクは、公開の指定がなければ「🔒 自分のみ」になります。'
+      ].forEach((t, i) => {
+        const c = hs.getCell(i + 1, 1);
+        c.value = t;
+        c.alignment = { wrapText: true };
+        if (i === 0) c.font = { bold: true, size: 14 };
+        else if (t.startsWith('■')) c.font = { bold: true, color: { argb: 'FF3B5BDB' } };
+      });
+
+      const buf = await wb.xlsx.writeBuffer();
+      downloadFile(`年間予定表_${y}_${dateKey(new Date())}.xlsx`, buf,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('📊 Excelを書き出しました', 'success');
+    } catch (err) {
+      toast('Excelの作成に失敗しました：' + err.message, 'error', 6000);
+    } finally { showLoading(false); }
+  }
+
+  /* ---------- Excel 取り込み ---------- */
+  function xlText(cell) {
+    const v = cell ? cell.value : null;
+    if (v == null) return '';
+    if (v instanceof Date) return xlDate(v);
+    if (typeof v === 'object') {
+      if (v.richText) return v.richText.map((r) => r.text).join('');
+      if (v.text != null) return String(v.text);
+      if (v.result != null) return v.result instanceof Date ? xlDate(v.result) : String(v.result);
+      return '';
+    }
+    return String(v);
+  }
+  /** ExcelJS の日付はUTCで「見た目どおりの日時」を表す */
+  function xlDate(d) {
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  }
+  function toLocalStr(cell) {
+    let v = cell ? cell.value : null;
+    if (v && typeof v === 'object' && !(v instanceof Date) && v.result != null) v = v.result;
+    if (typeof v === 'number' && v > 20000 && v < 80000) v = new Date(Math.round((v - 25569) * 86400000));
+    const s = v instanceof Date ? xlDate(v) : xlText(cell);
+    const m = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T　]*(\d{1,2})[:：時](\d{2}))?/.exec(s);
+    if (!m) return '';
+    return `${m[1]}-${pad(m[2])}-${pad(m[3])}T${pad(m[4] || 0)}:${pad(m[5] || 0)}`;
+  }
+  const yes = (s) => /^(○|◯|〇|はい|yes|true|1|済|完了|✓)$/i.test(String(s).trim());
+
+  function headerMap(ws) {
+    const map = {};
+    ws.getRow(1).eachCell((c, n) => { map[xlText(c).trim()] = n; });
+    return map;
+  }
+
+  function parseListSheet(ws) {
+    const hmap = headerMap(ws);
+    const col = (name) => hmap[name] || Object.keys(hmap).filter((k) => k.startsWith(name)).map((k) => hmap[k])[0];
+    if (!col('タイトル')) return [];
+    const out = [];
+    for (let r = 2; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const cell = (name) => (col(name) ? row.getCell(col(name)) : null);
+      const get = (name) => xlText(cell(name)).trim();
+      const title = get('タイトル');
+      if (!title) continue;
+      const remRaw = get('リマインダー');
+      out.push({
+        source: `タスク一覧 ${r}行目`,
+        taskId: get('タスクID'),
+        title,
+        description: get('内容'),
+        startAt: toLocalStr(cell('開始日時')),
+        endAt: toLocalStr(cell('終了日時')),
+        allDay: yes(get('終日')),
+        location: get('場所'),
+        reminderMinutes: remRaw === '' || isNaN(Number(remRaw)) ? null : Number(remRaw),
+        done: yes(get('完了')),
+        visibility: get('公開範囲') === '公開' ? 'shared' : 'private',
+        sharedNames: get('公開相手').split(/[、,，\s]+/).filter(Boolean)
+      });
+    }
+    return out;
+  }
+
+  function parsePlannerSheet(ws) {
+    const ym = /(\d{4})年/.exec(xlText(ws.getCell(1, 1)));
+    const y = ym ? Number(ym[1]) : state.year;
+    const out = [];
+    for (let m = 0; m < 12; m++) {
+      const b = m * 7 + 1;
+      const dim = new Date(y, m + 1, 0).getDate();
+      for (let d = 1; d <= dim; d++) {
+        const text = xlText(ws.getCell(11 + d, b + 2));
+        if (!text.trim()) continue;
+        const k = `${y}-${pad(m + 1)}-${pad(d)}`;
+        text.split(/\r?\n/).forEach((line) => {
+          let s = line.trim();
+          if (!s || s.startsWith('👤')) return;
+          let done = false;
+          if (/^[✓✔]/.test(s)) { done = true; s = s.replace(/^[✓✔]\s*/, ''); }
+          const mt = /^(\d{1,2})[:：](\d{2})\s*[〜~\-]?\s*(.+)$/.exec(s);
+          const timed = mt && Number(mt[1]) < 24 && Number(mt[2]) < 60;
+          out.push({
+            source: `年間予定表 ${m + 1}/${d}`,
+            taskId: '',
+            title: (timed ? mt[3] : s).slice(0, 200),
+            description: '',
+            startAt: timed ? `${k}T${pad(mt[1])}:${mt[2]}` : `${k}T00:00`,
+            endAt: '',
+            allDay: !timed,
+            location: '',
+            reminderMinutes: null,
+            done,
+            visibility: 'private',
+            sharedNames: []
+          });
+        });
+      }
+    }
+    return out;
+  }
+
+  function sameTask(ex, it) {
+    const a = (ex.sharedWith || []).map((m) => m.userId).sort().join(',');
+    const b = (it.sharedWith || []).slice().sort().join(',');
+    return ex.title === it.title && (ex.description || '') === it.description &&
+      (ex.startAt || '') === it.startAt && (ex.endAt || '') === it.endAt && !!ex.allDay === !!it.allDay &&
+      (ex.location || '') === it.location && (ex.reminderMinutes == null ? null : ex.reminderMinutes) === it.reminderMinutes &&
+      !!ex.done === !!it.done && ex.visibility === it.visibility && a === b;
+  }
+
+  function buildImportPlan(items) {
+    const own = new Map(state.tasks.filter((t) => t.isOwner).map((t) => [t.taskId, t]));
+    const keys = new Set(state.tasks.map((t) => (t.startAt || '').slice(0, 10) + '|' + t.title));
+    const seen = new Set();
+    const plan = { creates: [], updates: [], skips: [], unknownNames: new Set() };
+    items.forEach((it) => {
+      it.sharedWith = it.sharedNames.map((n) => {
+        const m = state.members.find((x) => x.nickname === n);
+        if (!m) plan.unknownNames.add(n);
+        return m ? m.userId : null;
+      }).filter(Boolean);
+      if (it.taskId) {
+        const ex = own.get(it.taskId);
+        if (ex) {
+          if (sameTask(ex, it)) plan.skips.push({ it, reason: '変更なし' });
+          else plan.updates.push(it);
+          return;
+        }
+        if (state.tasks.some((t) => t.taskId === it.taskId)) { plan.skips.push({ it, reason: '他の人のタスク' }); return; }
+        it.taskId = ''; // 見つからないIDは新規として登録
+      }
+      const key = (it.startAt || '').slice(0, 10) + '|' + it.title;
+      if (keys.has(key) || seen.has(key)) { plan.skips.push({ it, reason: '同じ日に同じ予定あり' }); return; }
+      seen.add(key);
+      plan.creates.push(it);
+    });
+    return plan;
+  }
+
+  async function importExcel(file) {
+    if (!file) return;
+    showLoading(true, 'Excelを読み込み中…');
+    let items = [];
+    try {
+      const ExcelJS = await loadExcelJS();
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await file.arrayBuffer());
+      const list = wb.getWorksheet('タスク一覧') || wb.worksheets.find((w) => headerMap(w)['タイトル']);
+      if (list) items = items.concat(parseListSheet(list));
+      wb.worksheets
+        .filter((w) => /年間予定表/.test(w.name) || /年間予定表/.test(xlText(w.getCell(1, 1))))
+        .forEach((w) => { items = items.concat(parsePlannerSheet(w)); });
+    } catch (err) {
+      toast('Excelを読み込めませんでした：' + err.message, 'error', 6000);
+      return;
+    } finally { showLoading(false); }
+    if (!items.length) {
+      toast('取り込める予定が見つかりませんでした（「年間予定表」または「タスク一覧」シートが必要です）', 'warn', 6000);
+      return;
+    }
+    state.importPlan = buildImportPlan(items);
+    renderImportPreview();
+    openModal('modal-import');
+  }
+
+  function renderImportPreview() {
+    const p = state.importPlan;
+    const row = (it, note) => `<tr><td>${esc(it.startAt ? fmtTask(it) : '日時未設定')}</td><td>${esc(it.title)}</td><td class="small muted">${esc(note || it.source)}</td></tr>`;
+    const table = (arr, fn) => arr.length
+      ? `<div class="import-table"><table><tbody>${arr.slice(0, 50).map(fn).join('')}</tbody></table>${arr.length > 50 ? `<p class="small muted">ほか ${arr.length - 50} 件</p>` : ''}</div>`
+      : '<p class="small muted">なし</p>';
+    $('#import-body').innerHTML = `
+      <div class="import-summary">
+        <span class="sum-chip on">🆕 新規 ${p.creates.length}件</span>
+        <span class="sum-chip on">✏️ 更新 ${p.updates.length}件</span>
+        <span class="sum-chip">⏭ スキップ ${p.skips.length}件</span>
+      </div>
+      ${p.unknownNames.size ? `<div class="notice warn small">次の公開相手は会員に見つからないため、公開相手から外して取り込みます：${esc(Array.from(p.unknownNames).join('、'))}</div>` : ''}
+      <h4>🆕 新規登録（🔒自分のみ。「公開」指定がある行を除く）</h4>${table(p.creates, (it) => row(it))}
+      <h4>✏️ 更新</h4>${table(p.updates, (it) => row(it))}
+      <details><summary class="small">⏭ スキップする行（${p.skips.length}件）</summary>${table(p.skips, (s) => row(s.it, s.reason))}</details>`;
+    $('#import-run').disabled = !(p.creates.length + p.updates.length);
+  }
+
+  async function runImport() {
+    const p = state.importPlan;
+    const payload = p.creates.concat(p.updates).map((it) => ({
+      taskId: it.taskId, title: it.title, description: it.description, startAt: it.startAt, endAt: it.endAt,
+      allDay: it.allDay, location: it.location, reminderMinutes: it.reminderMinutes, done: it.done,
+      visibility: it.visibility, sharedWith: it.sharedWith
+    }));
+    let created = 0; let updated = 0; let errors = [];
+    try {
+      for (let i = 0; i < payload.length; i += 200) {
+        const r = await api('importTasks', { tasks: payload.slice(i, i + 200) },
+          { loadingText: `取り込み中… (${Math.min(i + 200, payload.length)}/${payload.length})` });
+        created += r.created; updated += r.updated; errors = errors.concat(r.errors || []);
+      }
+    } catch (err) { toast(err.message, 'error', 6000); }
+    closeModal('modal-import');
+    await reloadAll();
+    toast(`📥 取り込み完了：新規 ${created}件／更新 ${updated}件${errors.length ? `／エラー ${errors.length}件` : ''}`, errors.length ? 'warn' : 'success', 6000);
+    if (errors.length) console.warn('取り込みエラー', errors);
+    if (errors.length) alert('取り込めなかった行があります：\n' + errors.slice(0, 15).join('\n'));
+  }
+
+  /* ============================================================
    *  設定モーダル
    * ============================================================ */
   function fillModeSelect(sel) {
@@ -2073,6 +2617,17 @@ ${state.earthPoints.map((p, i) => `${i + 1}. ${p.address}（${p.formattedAddress
     $('#cal-next').onclick = () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); };
     $('#cal-today').onclick = () => { state.calMonth = new Date(); renderCalendar(); };
     $('#cal-grid').addEventListener('click', onCalendarClick);
+
+    // 年間予定表・Excel
+    $('#year-prev').onclick = () => { state.year--; renderYear(); };
+    $('#year-next').onclick = () => { state.year++; renderYear(); };
+    $('#year-this').onclick = () => { state.year = new Date().getFullYear(); renderYear(); };
+    $('#year-range').onchange = renderYear;
+    $('#panel-year').addEventListener('click', onYearClick);
+    $('#btn-excel-export').onclick = exportExcel;
+    $('#btn-excel-import').onclick = () => $('#excel-file').click();
+    $('#excel-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; importExcel(f); };
+    $('#import-run').onclick = runImport;
 
     // 公開管理
     $('#sharing-filter').onchange = renderSharing;

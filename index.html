@@ -195,6 +195,7 @@
     <nav class="main-tabs">
       <button class="main-tab active" data-view="tasks">📋<span>タスク</span></button>
       <button class="main-tab" data-view="calendar">📅<span>カレンダー</span></button>
+      <button class="main-tab" data-view="year">🗓<span>年間</span></button>
       <button class="main-tab" data-view="sharing">👥<span>公開管理</span></button>
       <button class="main-tab" data-view="ai">🤖<span>AI</span></button>
     </nav>
@@ -237,6 +238,30 @@
       </div>
       <p class="small muted">日付の空いている所をタップすると、その日のタスクを作成できます。<span class="legend mine">自分</span><span class="legend from">共有された</span></p>
       <div id="cal-grid" class="cal-grid"></div>
+    </div>
+
+    <!-- 年間予定表 -->
+    <div class="panel" id="panel-year" hidden>
+      <div class="cal-toolbar">
+        <button class="btn btn-soft btn-sm" id="year-prev">◀ 前年</button>
+        <h3 id="year-title"></h3>
+        <button class="btn btn-soft btn-sm" id="year-next">翌年 ▶</button>
+        <button class="btn btn-ghost btn-sm" id="year-this">今年</button>
+        <select id="year-range" aria-label="表示範囲" class="year-range">
+          <option value="all">12か月</option>
+          <option value="h1">1〜6月</option>
+          <option value="h2">7〜12月</option>
+          <option value="q">3か月（今月から）</option>
+        </select>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btn-excel-export">📊 Excel出力</button>
+        <button class="btn btn-soft" id="btn-excel-import">📥 Excel取り込み</button>
+        <input type="file" id="excel-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      </div>
+      <p class="small muted">日付の空欄をタップするとその日のタスクを作成、予定をタップすると詳細を表示します。月の見出しをタップするとその月のカレンダーへ。<span class="legend mine">自分</span><span class="legend from">共有された</span><span class="legend hol">日曜・祝日</span></p>
+      <div id="year-minis" class="year-minis"></div>
+      <div class="year-scroll"><table id="year-table" class="year-table"></table></div>
     </div>
 
     <!-- 公開管理 -->
@@ -467,6 +492,24 @@
   </div>
 </div>
 
+<!-- ===================== モーダル：Excel取り込み確認 ===================== -->
+<div class="modal" id="modal-import" hidden>
+  <div class="modal-dialog modal-lg">
+    <div class="modal-head">
+      <h3>📥 Excel取り込みの確認</h3>
+      <button class="icon-btn" data-close aria-label="閉じる">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="import-body"></div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" data-close>キャンセル</button>
+        <button class="btn btn-primary" id="import-run">✅ この内容で取り込む</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== モーダル：設定 ===================== -->
 <div class="modal" id="modal-settings" hidden>
   <div class="modal-dialog">
@@ -529,6 +572,7 @@
         <button class="guide-tab active" data-g="start">はじめに</button>
         <button class="guide-tab" data-g="register">会員登録</button>
         <button class="guide-tab" data-g="task">タスク作成</button>
+        <button class="guide-tab" data-g="year">年間・Excel</button>
         <button class="guide-tab" data-g="voice">音声入力</button>
         <button class="guide-tab" data-g="share">公開範囲</button>
         <button class="guide-tab" data-g="line">LINE共有</button>
@@ -572,6 +616,24 @@
           <li>📎 写真や資料を添付すると Google ドライブに保存されます。</li>
         </ol>
         <p>リマインダーを設定すると、時刻になったときにアプリ内でお知らせします（アプリを開いている間のみ。通知を許可するとパソコンやスマホの通知も出ます）。</p>
+      </div>
+
+      <div class="guide-panel" data-g="year" hidden>
+        <h4>🗓 年間予定表とExcel</h4>
+        <p>「🗓年間」タブでは、上に12か月のミニカレンダー、下に月ごと・日ごとの予定表が並び、1年の予定をひと目で見渡せます。日曜・祝日は赤、土曜は青で表示されます。</p>
+        <ul>
+          <li>空いている日をタップ → その日のタスクを作成</li>
+          <li>予定をタップ → 詳細（読み上げ・共有・編集）</li>
+          <li>表示範囲は「12か月／半年／3か月」から選べます</li>
+        </ul>
+        <p><strong>📊 Excel出力：</strong>同じレイアウトの「年間予定表」と、全タスクの「タスク一覧」をExcelファイルで保存できます。印刷（A3横）にも使えます。</p>
+        <p><strong>📥 Excel取り込み：</strong>出力したファイルに予定を書き足して取り込めます。</p>
+        <ol>
+          <li>「年間予定表」の予定欄に1行1件で入力（「10:00 歯医者」のように時刻を先頭に書くと時刻付き、なければ終日）。</li>
+          <li>または「タスク一覧」シートに1行1件で入力（タスクIDのある行は更新、空欄は新規）。</li>
+          <li>アプリで「📥 Excel取り込み」→ ファイルを選ぶ → 新規・更新・スキップの件数を確認して「取り込む」。</li>
+        </ol>
+        <p class="small muted">同じ日に同じタイトルの予定がある場合は重複として取り込みません。取り込んだ予定は、公開の指定がなければ「🔒自分のみ」です。</p>
       </div>
 
       <div class="guide-panel" data-g="voice" hidden>
