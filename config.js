@@ -12,7 +12,7 @@
  */
 window.APP_CONFIG = {
   APP_NAME: 'タスクスケジューラ',
-  VERSION: 'v1.0.0',
+  VERSION: 'v1.4.0',
 
   /*
    * GAS ウェブアプリURL（https://script.google.com/macros/s/xxxx/exec）

@@ -2806,7 +2806,7 @@ ${state.earthPoints.map((p, i) => `${i + 1}. ${p.address}（${p.formattedAddress
   }
 
   function init() {
-    const ver = CFG.VERSION || 'v1.0.0';
+    const ver = CFG.VERSION || 'v1.4.0';
     $('#app-version').textContent = ver;
     $('#footer-version').textContent = ver;
     if (CFG.APP_NAME) { $('#app-name').textContent = CFG.APP_NAME; document.title = CFG.APP_NAME; }

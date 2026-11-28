@@ -1,7 +1,7 @@
 /**
  * ============================================================
  *  タスクスケジューラ  Google Apps Script バックエンド (Code.gs)
- *  Version : 1.0.0
+ *  Version : 1.4.0
  *  役割    : 会員登録 / 仮パスワード発行 / 初回パスワード変更強制 /
  *            パスワード再発行 / 権限付きタスクCRUD / 限定公開 /
  *            Google Drive 添付 / ジオコーディング（Earth Studio用） /
@@ -12,7 +12,7 @@
  * ============================================================
  */
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.4.0';
 const APP_NAME_DEFAULT = 'タスクスケジューラ';
 const SESSION_DAYS = 30;            // ログイン保持日数
 const MAX_FAILED_LOGIN = 5;         // 連続失敗でロック
