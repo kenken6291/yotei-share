@@ -32,13 +32,17 @@ window.APP_CONFIG = {
    * 新しいモデルが出たら model の値だけ書き換えればOK（画面の設定からも変更可）
    */
   MODEL_MAP: {
-    hydrogen: { label: '4 Hydrogen', description: '日々の暮らしをサポート', model: 'gemini-2.5-flash-lite' },
-    neon:     { label: '4 Neon',     description: '詳細な分析（New）',       model: 'gemini-2.5-flash' },
-    carbon:   { label: '4 Carbon',   description: 'コードと複雑な作業',       model: 'gemini-2.5-pro' }
+    hydrogen: { label: '4 Hydrogen', description: '日々の暮らしをサポート', model: 'gemini-3.8-flash-lite' },
+    neon:     { label: '4 Neon',     description: '詳細な分析（New）',       model: 'gemini-3.8-flash' },
+    carbon:   { label: '4 Carbon',   description: 'コードと複雑な作業',       model: 'gemini-3.8-pro' }
   },
 
-  /* 指定モデルが存在しない（404等）場合に順に試す代替モデル */
-  FALLBACK_MODELS: ['gemini-2.5-flash', 'gemini-2.0-flash'],
+  /*
+   * 指定モデルが存在しない・廃止された（404等）場合に試す代替モデル。
+   * さらに失敗した場合は、GASから利用可能なモデル一覧を取得して同系統の最新モデルへ自動で切り替え、
+   * その端末の設定に記憶します（モデル廃止のたびにコードを直す必要はありません）。
+   */
+  FALLBACK_MODELS: ['gemini-3.8-flash'],
 
   /*
    * 思考レベル（Thinking Level）→ APIパラメータの対応
@@ -56,7 +60,7 @@ window.APP_CONFIG = {
 
   /* Gemini TTS（音声読み上げ） */
   TTS: {
-    model: 'gemini-2.5-flash-preview-tts',
+    model: 'gemini-3.8-flash-tts',
     voice: 'Kore',
     voices: [
       { id: 'Kore', label: 'Kore（落ち着いた声）' },

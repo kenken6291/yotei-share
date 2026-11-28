@@ -90,11 +90,11 @@
       mode: pick(saved.mode, CFG.DEFAULT_MODE || 'auto'),
       thinking: pick(saved.thinking, CFG.DEFAULT_THINKING || 'medium'),
       models: {
-        hydrogen: pick(m.hydrogen, (mm.hydrogen || {}).model || 'gemini-2.5-flash-lite'),
-        neon: pick(m.neon, (mm.neon || {}).model || 'gemini-2.5-flash'),
-        carbon: pick(m.carbon, (mm.carbon || {}).model || 'gemini-2.5-pro')
+        hydrogen: pick(m.hydrogen, (mm.hydrogen || {}).model || 'gemini-3.8-flash-lite'),
+        neon: pick(m.neon, (mm.neon || {}).model || 'gemini-3.8-flash'),
+        carbon: pick(m.carbon, (mm.carbon || {}).model || 'gemini-3.8-pro')
       },
-      ttsModel: pick(saved.ttsModel, (CFG.TTS || {}).model || 'gemini-2.5-flash-preview-tts'),
+      ttsModel: pick(saved.ttsModel, (CFG.TTS || {}).model || 'gemini-3.8-flash-tts'),
       ttsVoice: pick(saved.ttsVoice, (CFG.TTS || {}).voice || 'Kore')
     };
   }
@@ -1088,6 +1088,61 @@
     return text;
   }
 
+  /* ---------- モデルの自動解決（廃止・404 → 利用可能な最新モデルへ） ---------- */
+  let modelListPromise = null;
+  function getModelList() {
+    if (!modelListPromise) {
+      modelListPromise = api('listModels', {}, { silent: true })
+        .then((r) => r.models || [])
+        .catch(() => { modelListPromise = null; return []; });
+    }
+    return modelListPromise;
+  }
+  function modelVersion(id) {
+    const m = /gemini-(\d+(?:\.\d+)?)/.exec(id);
+    return m ? parseFloat(m[1]) : 0;
+  }
+  function modelFamily(id) {
+    if (/tts/i.test(id)) return 'tts';
+    if (/lite/i.test(id)) return 'lite';
+    if (/pro/i.test(id)) return 'pro';
+    return 'flash';
+  }
+  function isModelGone(e) {
+    const b = e.body || e.message || '';
+    return e.status === 404 || /no longer available|is not found|not supported for generateContent|deprecated/i.test(b) ||
+      (e.status === 400 && /model/i.test(b) && /not found|unsupported|invalid/i.test(b));
+  }
+  /** 失敗したモデルの代わりを探す：①同系統の最新 ②エラー文で推奨されたモデル ③テキスト用の最新 */
+  async function findReplacement(failed, errBody, tried) {
+    const fam = modelFamily(failed);
+    const list = (await getModelList()).filter((m) => (m.methods || []).includes('generateContent') && /^gemini-/.test(m.name));
+    const excluded = /embedding|image|live|native-audio|vision|aqa|robotics|computer-use|learnlm|gemma/i;
+    const usable = list.filter((m) => !tried.has(m.name) && !excluded.test(m.name) && (fam === 'tts' ? /tts/i.test(m.name) : !/tts/i.test(m.name)));
+    const rank = (arr) => arr.slice().sort((x, y) =>
+      (modelVersion(y.name) - modelVersion(x.name)) ||
+      ((/preview|exp/i.test(x.name) ? 1 : 0) - (/preview|exp/i.test(y.name) ? 1 : 0)) ||
+      (x.name.length - y.name.length));
+    const sameFam = rank(usable.filter((m) => modelFamily(m.name) === fam && modelVersion(m.name) >= modelVersion(failed)));
+    if (sameFam.length) return sameFam[0].name;
+    const suggested = [];
+    String(errBody || '').replace(/models\/(gemini-[A-Za-z0-9.\-]+[A-Za-z0-9])/g, (_, n) => { suggested.push(n); return _; });
+    const sug = suggested.find((n) => n !== failed && !tried.has(n) && (fam === 'tts') === /tts/i.test(n));
+    if (sug) return sug;
+    const anyFam = rank(usable.filter((m) => modelFamily(m.name) === fam));
+    if (anyFam.length) return anyFam[0].name;
+    if (fam !== 'tts') { const any = rank(usable.filter((m) => modelFamily(m.name) === 'flash')); if (any.length) return any[0].name; }
+    return null;
+  }
+  /** 自動更新したモデルを端末の設定に保存（次回から最初に使う） */
+  function rememberModel(kind, model) {
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(LS.SETTINGS) || '{}'); } catch (e) { return {}; } })();
+    if (kind === 'tts') saved.ttsModel = model;
+    else { saved.models = Object.assign({}, state.settings.models, saved.models || {}); saved.models[kind] = model; }
+    localStorage.setItem(LS.SETTINGS, JSON.stringify(saved));
+    state.settings = loadSettings();
+  }
+
   async function callGemini(opts) {
     const s = state.settings;
     const tier = opts.tier || (s.mode === 'auto' ? autoSelectTier(opts.prompt, opts.purpose) : s.mode);
@@ -1100,9 +1155,13 @@
     if (opts.system) base.systemInstruction = { parts: [{ text: opts.system }] };
     if (opts.json) base.generationConfig.responseMimeType = 'application/json';
 
-    const candidates = [model].concat((CFG.FALLBACK_MODELS || []).filter((m) => m !== model));
+    const queue = [model].concat((CFG.FALLBACK_MODELS || []).filter((m) => m !== model));
+    const tried = new Set();
     let lastErr;
-    for (const m of candidates) {
+    while (queue.length && tried.size < 6) {
+      const m = queue.shift();
+      if (tried.has(m)) continue;
+      tried.add(m);
       const body = JSON.parse(JSON.stringify(base));
       const tc = thinkingConfigFor(m, level);
       if (tc) body.generationConfig.thinkingConfig = tc;
@@ -1117,15 +1176,19 @@
             data = await geminiRequest(m, body);
           } else { throw e; }
         }
+        if (m !== model) {
+          rememberModel(tier, m);
+          toast(`🔄 ${tierLabel(tier)} のモデルを ${m} に自動更新しました`, 'success', 4000);
+        }
         return { text: extractText(data), model: m, tier };
       } catch (e) {
-        const notFound = e.status === 404 || (e.status === 400 && /model/i.test(e.body || '') && /not found|not supported|unsupported|invalid/i.test(e.body || ''));
-        if (notFound) {
-          lastErr = e;
-          toast(`モデル ${m} が利用できません。代替モデルで再試行します`, 'warn', 3000);
-          continue;
+        if (!isModelGone(e)) throw e;
+        lastErr = e;
+        const rep = await findReplacement(m, e.body, tried);
+        if (rep) {
+          queue.unshift(rep);
+          toast(`モデル ${m} は利用できません。${rep} で再試行します`, 'warn', 3000);
         }
-        throw e;
       }
     }
     throw lastErr || new Error('利用できるモデルがありません');
@@ -1364,7 +1427,25 @@ ${nodate.length ? nodate.slice(0, 20).map((t) => '- ' + t.title).join('\n') : '�
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: state.settings.ttsVoice } } }
       }
     };
-    const data = await geminiRequest(state.settings.ttsModel, body);
+    let model = state.settings.ttsModel;
+    const tried = new Set();
+    let data;
+    for (;;) {
+      tried.add(model);
+      try {
+        data = await geminiRequest(model, body);
+        break;
+      } catch (e) {
+        if (!isModelGone(e) || tried.size >= 4) throw e;
+        const rep = await findReplacement(model, e.body, tried);
+        if (!rep) throw e;
+        model = rep;
+      }
+    }
+    if (model !== state.settings.ttsModel) {
+      rememberModel('tts', model);
+      toast(`🔄 読み上げモデルを ${model} に自動更新しました`, 'success', 4000);
+    }
     const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
     const part = parts.find((p) => p.inlineData && p.inlineData.data);
     if (!part) throw new Error('音声データを取得できませんでした');

@@ -146,7 +146,8 @@ const PRIVATE_ACTIONS = {
   removeAttachment: removeAttachment_,
   geocode: geocode_,
   gemini: gemini_,
-  geminiStatus: geminiStatus_
+  geminiStatus: geminiStatus_,
+  listModels: listModels_
 };
 
 /* ============================================================
@@ -658,9 +659,31 @@ function gemini_(p, user) {
   throw appError_('すべてのAPIキーで失敗しました。\n' + switched.join('\n'), 'GEMINI_ALL_FAILED');
 }
 
+/** 利用可能なモデル一覧（廃止モデルからの自動切替用。6時間キャッシュ） */
+function listModels_(p, user) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('gemini-models');
+  if (hit) return { models: JSON.parse(hit) };
+  const keys = geminiKeys_();
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      const res = UrlFetchApp.fetch(GEMINI_BASE.replace(/\/$/, '') + '?pageSize=1000', {
+        method: 'get', headers: { 'x-goog-api-key': keys[i].key }, muteHttpExceptions: true
+      });
+      if (res.getResponseCode() !== 200) continue;
+      const models = (JSON.parse(res.getContentText()).models || []).map(function (m) {
+        return { name: String(m.name || '').replace(/^models\//, ''), methods: m.supportedGenerationMethods || [] };
+      });
+      cache.put('gemini-models', JSON.stringify(models), 21600);
+      return { models: models };
+    } catch (e) { /* 次のキーで再試行 */ }
+  }
+  return { models: [] };
+}
+
 /** 設定画面の「APIキー接続テスト」用：各キーの状態を返す（キー本体は返さない） */
 function geminiStatus_(p, user) {
-  const model = validModel_(p.model || 'gemini-2.5-flash-lite');
+  const model = validModel_(p.model || 'gemini-3.8-flash');
   rateLimit_(user.userId);
   const keys = geminiKeys_();
   const payload = JSON.stringify({ contents: [{ parts: [{ text: 'OKとだけ返答して' }] }], generationConfig: { maxOutputTokens: 20 } });
@@ -684,7 +707,7 @@ function adminCheckGeminiKeys() {
   const keys = geminiKeys_();
   if (!keys.length) { Logger.log('GEMINI_API_KEYS が未設定です'); return; }
   keys.forEach(function (k) {
-    const res = callGeminiWithKey_('gemini-2.5-flash-lite', k.key,
+    const res = callGeminiWithKey_('gemini-3.8-flash', k.key,
       JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }], generationConfig: { maxOutputTokens: 5 } }));
     Logger.log(k.label + '（…' + k.key.slice(-4) + '）: ' + res.getResponseCode());
   });
